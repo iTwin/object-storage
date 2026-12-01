@@ -85,39 +85,48 @@ const delegationSigner: Signer = (permissions, expiresOn, blobName) =>
 
 async function expectAllSasOutputs(
   storage: AzureServerStorage,
-  sign: Signer
+  sign: Signer,
+  afterCalls: (passedExpiresOn: Date) => void = () => undefined
 ): Promise<void> {
   const expiresOn = new Date(now + hour);
-  const expiry = { expiresOn };
+  const passedExpiresOn = new Date(expiresOn);
+  const expiry = { expiresOn: passedExpiresOn };
   const blobUrl = `${baseUrl}/container/dir/object.bim`;
   const read = BlobSASPermissions.parse("r");
   const write = BlobSASPermissions.parse("w");
+  const all = ContainerSASPermissions.from({
+    read: true,
+    write: true,
+    delete: true,
+    list: true,
+  });
 
-  expect(await storage.getDownloadUrl(reference, expiry)).to.equal(
+  const outputs = Promise.all([
+    storage.getDownloadUrl(reference, expiry),
+    storage.getUploadUrl(reference, expiry),
+    storage.getDownloadConfig(directory, expiry),
+    storage.getUploadConfig(directory, expiry),
+    storage.getDirectoryAccessConfig(directory, expiry),
+  ]);
+  afterCalls(passedExpiresOn);
+  const [downloadUrl, uploadUrl, ...configs] = await outputs;
+
+  expect(downloadUrl).to.equal(
     `${blobUrl}?${sign(read, expiresOn, "dir/object.bim")}`
   );
-  expect(await storage.getUploadUrl(reference, expiry)).to.equal(
+  expect(uploadUrl).to.equal(
     `${blobUrl}?${sign(write, expiresOn, "dir/object.bim")}`
   );
-  expect(
-    (await storage.getDownloadConfig(directory, expiry)).authentication
-  ).to.equal(sign(read, expiresOn));
-  expect(
-    (await storage.getUploadConfig(directory, expiry)).authentication
-  ).to.equal(sign(write, expiresOn));
-  expect(
-    (await storage.getDirectoryAccessConfig(directory, expiry)).authentication
-  ).to.equal(
-    sign(
-      ContainerSASPermissions.from({
-        read: true,
-        write: true,
-        delete: true,
-        list: true,
-      }),
-      expiresOn
-    )
-  );
+  expect(configs.map((config) => config.authentication)).to.deep.equal([
+    sign(read, expiresOn),
+    sign(write, expiresOn),
+    sign(all, expiresOn),
+  ]);
+  expect(configs.map((config) => config.expiration)).to.deep.equal([
+    expiresOn,
+    expiresOn,
+    expiresOn,
+  ]);
 }
 
 describe(`${AzureServerStorage.name} SAS signing`, () => {
@@ -137,6 +146,15 @@ describe(`${AzureServerStorage.name} SAS signing`, () => {
     restore();
   });
 
+  function sharedKeyStorage(): AzureServerStorage {
+    const config: AzureServerStorageConfig = {
+      accountName,
+      accountKey,
+      baseUrl,
+    };
+    return new AzureServerStorage(config, client);
+  }
+
   function credentialStorage(): AzureServerStorage {
     const config: AzureServerStorageCredentialConfig = {
       accountName,
@@ -148,30 +166,16 @@ describe(`${AzureServerStorage.name} SAS signing`, () => {
 
   describe("shared key", () => {
     it("should sign all SAS outputs with the account key", async () => {
-      const config: AzureServerStorageConfig = {
-        accountName,
-        accountKey,
-        baseUrl,
-      };
-      await expectAllSasOutputs(
-        new AzureServerStorage(config, client),
-        sharedKeySigner
-      );
+      await expectAllSasOutputs(sharedKeyStorage(), sharedKeySigner);
       expect(getUserDelegationKey.called).to.be.false;
     });
 
     it("should sign the blob the caller passed even if the reference changes afterwards", async () => {
-      const config: AzureServerStorageConfig = {
-        accountName,
-        accountKey,
-        baseUrl,
-      };
       const expiresOn = new Date(now + hour);
       const mutableReference = { ...reference };
-      const url = new AzureServerStorage(config, client).getDownloadUrl(
-        mutableReference,
-        { expiresOn }
-      );
+      const url = sharedKeyStorage().getDownloadUrl(mutableReference, {
+        expiresOn,
+      });
       mutableReference.objectName = "other.bim";
 
       expect(await url).to.equal(
@@ -182,11 +186,40 @@ describe(`${AzureServerStorage.name} SAS signing`, () => {
         )}`
       );
     });
+
+    it("should sign the expiry the caller passed even if the date changes afterwards", async () => {
+      await expectAllSasOutputs(
+        sharedKeyStorage(),
+        sharedKeySigner,
+        (passedExpiresOn) => {
+          passedExpiresOn.setTime(now + 30 * day);
+        }
+      );
+    });
   });
 
   describe("token credential", () => {
     it("should sign all SAS outputs with a user delegation key", async () => {
       await expectAllSasOutputs(credentialStorage(), delegationSigner);
+    });
+
+    it("should sign the expiry the caller passed even if the date changes while the key request is pending", async () => {
+      let resolveKey: (key: UserDelegationKey) => void = () => undefined;
+      getUserDelegationKey.onFirstCall().returns(
+        new Promise<UserDelegationKey>((resolve) => {
+          resolveKey = resolve;
+        })
+      );
+
+      await expectAllSasOutputs(
+        credentialStorage(),
+        delegationSigner,
+        (passedExpiresOn) => {
+          passedExpiresOn.setTime(now + 30 * day);
+          resolveKey(delegationKey());
+        }
+      );
+      expect(getUserDelegationKey.calledOnce).to.be.true;
     });
 
     it("should use the credential when accountKey is also present", async () => {
