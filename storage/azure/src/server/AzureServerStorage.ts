@@ -249,7 +249,7 @@ export class AzureServerStorage extends ServerStorage {
 
     const blobClient = this._client.getBlockBlobClient(reference);
     const blobName = buildBlobName(reference);
-    const expiresOn = getExpiryDate(expiry);
+    const expiresOn = new Date(getExpiryDate(expiry).getTime());
     const parameters = buildBlobSASParameters(
       reference.baseDirectory,
       "read",
@@ -270,7 +270,7 @@ export class AzureServerStorage extends ServerStorage {
 
     const blobClient = this._client.getBlockBlobClient(reference);
     const blobName = buildBlobName(reference);
-    const expiresOn = getExpiryDate(expiry);
+    const expiresOn = new Date(getExpiryDate(expiry).getTime());
     const parameters = buildBlobSASParameters(
       reference.baseDirectory,
       "write",
@@ -290,7 +290,7 @@ export class AzureServerStorage extends ServerStorage {
     assertBaseDirectory(directory.baseDirectory);
     assertRelativeDirectory(directory.relativeDirectory);
 
-    const expiresOn = getExpiryDate(expiry);
+    const expiresOn = new Date(getExpiryDate(expiry).getTime());
     const parameters = buildBlobSASParameters(
       directory.baseDirectory,
       "read",
@@ -314,7 +314,7 @@ export class AzureServerStorage extends ServerStorage {
     assertBaseDirectory(directory.baseDirectory);
     assertRelativeDirectory(directory.relativeDirectory);
 
-    const expiresOn = getExpiryDate(expiry);
+    const expiresOn = new Date(getExpiryDate(expiry).getTime());
     const parameters = buildBlobSASParameters(
       directory.baseDirectory,
       "write",
@@ -338,7 +338,7 @@ export class AzureServerStorage extends ServerStorage {
     assertBaseDirectory(directory.baseDirectory);
     assertRelativeDirectory(directory.relativeDirectory);
 
-    const expiresOn = getExpiryDate(expiry);
+    const expiresOn = new Date(getExpiryDate(expiry).getTime());
     const parameters = buildContainerSASParameters(
       directory.baseDirectory,
       expiresOn,
