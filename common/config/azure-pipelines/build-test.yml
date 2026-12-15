@@ -11,6 +11,8 @@ variables:
 
 trigger: none
 
+pr: none
+
 jobs:
   - job: BuildAndTest
     strategy:
