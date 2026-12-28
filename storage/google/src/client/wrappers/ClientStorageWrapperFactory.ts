@@ -3,6 +3,6 @@
  * See LICENSE.md in the project root for license terms and full copyright notice.
  *--------------------------------------------------------------------------------------------*/
 
-import { StorageWrapperFactory } from "../../server";
+import { StorageWrapperFactory } from "../../server/wrappers";
 
 export class ClientStorageWrapperFactory extends StorageWrapperFactory {}
